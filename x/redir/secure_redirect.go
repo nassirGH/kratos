@@ -78,6 +78,19 @@ func SecureRedirectToIsAllowedHost(returnTo *url.URL, allowed url.URL) bool {
 	return strings.EqualFold(allowed.Host, returnTo.Host)
 }
 
+// secureRedirectPathAllowed checks if returnToPath is allowed given the allowedPath.
+// It enforces a proper path boundary: the returnTo path must either exactly match
+// the allowed path, or be a sub-path separated by '/'. This prevents bypasses
+// like "/app-evil" matching an allowed path of "/app".
+func secureRedirectPathAllowed(returnToPath, allowedPath string) bool {
+	if returnToPath == allowedPath {
+		return true
+	}
+	// Ensure the allowed path acts as a directory prefix by requiring a '/' boundary.
+	prefix := strings.TrimSuffix(allowedPath, "/") + "/"
+	return strings.HasPrefix(returnToPath, prefix)
+}
+
 // TakeOverReturnToParameter carries over the return_to parameter to a new URL
 // If `from` does not contain the `return_to` query parameter, the first non-empty value from `fallback` is used instead.
 func TakeOverReturnToParameter(from string, to string, fallback ...string) (string, error) {
@@ -136,7 +149,7 @@ func SecureRedirectTo(r *http.Request, defaultReturnTo *url.URL, opts ...SecureR
 	for _, allowed := range o.allowlist {
 		if strings.EqualFold(allowed.Scheme, returnTo.Scheme) &&
 			SecureRedirectToIsAllowedHost(returnTo, allowed) &&
-			strings.HasPrefix(
+			secureRedirectPathAllowed(
 				cmp.Or(returnTo.Path, "/"),
 				cmp.Or(allowed.Path, "/")) {
 			return returnTo, nil

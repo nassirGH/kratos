@@ -313,4 +313,44 @@ func TestSecureRedirectTo(t *testing.T) {
 		_, body := makeRequest(t, s, "?return_to=http:///kratos")
 		assert.Equal(t, body, "http://www.ory.sh/kratos")
 	})
+
+	t.Run("case=path prefix bypass must be blocked when path shares prefix but not boundary", func(t *testing.T) {
+		// Regression test: /app-evil must NOT be allowed when only /app is in the allowlist.
+		// Previously, strings.HasPrefix("/app-evil", "/app") returned true, bypassing the path check.
+		_, err := redir.SecureRedirectTo(
+			httptest.NewRequest("GET", "https://www.ory.sh/?return_to=https://www.ory.sh/app-evil", nil),
+			urlx.ParseOrPanic("https://www.ory.sh/default"),
+			redir.SecureRedirectAllowURLs([]url.URL{*urlx.ParseOrPanic("https://www.ory.sh/app")}),
+		)
+		require.Error(t, err, "expected /app-evil to be rejected when only /app is allowed")
+	})
+
+	t.Run("case=path prefix bypass must be blocked for self-service prefix", func(t *testing.T) {
+		_, err := redir.SecureRedirectTo(
+			httptest.NewRequest("GET", "https://www.ory.sh/?return_to=https://www.ory.sh/self-service-evil", nil),
+			urlx.ParseOrPanic("https://www.ory.sh/default"),
+			redir.SecureRedirectAllowURLs([]url.URL{*urlx.ParseOrPanic("https://www.ory.sh/self-service")}),
+		)
+		require.Error(t, err, "expected /self-service-evil to be rejected when only /self-service is allowed")
+	})
+
+	t.Run("case=exact path match must still work", func(t *testing.T) {
+		returnTo, err := redir.SecureRedirectTo(
+			httptest.NewRequest("GET", "https://www.ory.sh/?return_to=https://www.ory.sh/app", nil),
+			urlx.ParseOrPanic("https://www.ory.sh/default"),
+			redir.SecureRedirectAllowURLs([]url.URL{*urlx.ParseOrPanic("https://www.ory.sh/app")}),
+		)
+		require.NoError(t, err)
+		assert.Equal(t, "https://www.ory.sh/app", returnTo.String())
+	})
+
+	t.Run("case=sub-path with slash boundary must still work", func(t *testing.T) {
+		returnTo, err := redir.SecureRedirectTo(
+			httptest.NewRequest("GET", "https://www.ory.sh/?return_to=https://www.ory.sh/app/dashboard", nil),
+			urlx.ParseOrPanic("https://www.ory.sh/default"),
+			redir.SecureRedirectAllowURLs([]url.URL{*urlx.ParseOrPanic("https://www.ory.sh/app")}),
+		)
+		require.NoError(t, err)
+		assert.Equal(t, "https://www.ory.sh/app/dashboard", returnTo.String())
+	})
 }
